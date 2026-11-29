@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -55,8 +56,21 @@ class PenjajakTetangga
 
     private const SIMPAN_NIHIL = 900;    // 15 menit
 
+    /**
+     * Alamat aplikasi ujian. Urutannya:
+     *
+     * 1. Diisi admin di menu Pengaturan aplikasi ujian — tanpa membuka server.
+     * 2. UJIAN_URL di .env portal, seperti dulu.
+     * 3. Dicari sendiri di host yang sama.
+     */
     public function ujian(): ?string
     {
+        $dariAdmin = $this->alamatUjianDariAdmin();
+
+        if ($dariAdmin !== '') {
+            return rtrim($dariAdmin, '/');
+        }
+
         $dariEnv = trim((string) config('portal.ujian_url'));
 
         if ($dariEnv !== '') {
@@ -85,6 +99,27 @@ class PenjajakTetangga
     }
 
     // -- Dalaman -------------------------------------------------------------
+
+    /**
+     * Alamat yang diisi admin di menu Pengaturan aplikasi ujian.
+     *
+     * Dibaca langsung dari tabel `pengaturan` aplikasi ujian, sama seperti
+     * portal membaca database Absensi atau Kurikulum. Tidak disimpan di
+     * cache: arahan memanggilnya sekali tiap aplikasi dibuka, satu baris
+     * murah, dan admin yang baru saja mengganti alamat harus melihatnya
+     * berlaku seketika. Database ujian yang tidak terjangkau tidak pernah
+     * menggagalkan arahan — portal turun ke .env dan penjajakan.
+     */
+    private function alamatUjianDariAdmin(): string
+    {
+        return trim((string) rescue(
+            fn () => DB::connection('ujian')->table('pengaturan')
+                ->where('kunci', 'alamat_aplikasi_siswa')
+                ->value('nilai'),
+            '',
+            report: false,
+        ));
+    }
 
     /**
      * @param  callable(string): bool  $cocok

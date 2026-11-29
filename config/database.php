@@ -147,6 +147,10 @@ return [
         // Prestasi & pelanggaran siswa (hanya dibaca).
         'kesiswaan' => $aplikasiSekolah('KESISWAAN', 'kesiswaan'),
 
+        // Aplikasi ujian: hanya tabel pengaturan yang dibaca, untuk alamat
+        // aplikasi ujian yang diisi admin di menu Pengaturan-nya.
+        'ujian' => $aplikasiSekolah('UJIAN', 'ujian'),
+
     ],
 
     /*

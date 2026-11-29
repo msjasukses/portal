@@ -34,6 +34,8 @@
         <env name="KURIKULUM_DB_DATABASE" value=":memory:"/>
         <env name="KESISWAAN_DB_CONNECTION" value="sqlite"/>
         <env name="KESISWAAN_DB_DATABASE" value=":memory:"/>
+        <env name="UJIAN_DB_CONNECTION" value="sqlite"/>
+        <env name="UJIAN_DB_DATABASE" value=":memory:"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

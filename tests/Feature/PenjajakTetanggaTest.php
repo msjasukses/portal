@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Support\PenjajakTetangga;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
@@ -115,5 +117,40 @@ class PenjajakTetanggaTest extends TestCase
         $this->assertNull($penjajak->ujian());
 
         Http::assertSentCount(4);
+    }
+
+    public function test_the_address_set_by_the_exam_admin_wins_over_env(): void
+    {
+        Schema::connection('ujian')->create('pengaturan', function ($t) {
+            $t->id();
+            $t->string('kunci')->unique();
+            $t->text('nilai')->nullable();
+        });
+        DB::connection('ujian')->table('pengaturan')->insert([
+            'kunci' => 'alamat_aplikasi_siswa',
+            'nilai' => 'https://172.16.100.20/ujian-msja/',
+        ]);
+        config(['portal.ujian_url' => 'https://ujian.sekolah.sch.id']);
+        Http::fake();
+
+        // Admin mengganti alamat dari menu Pengaturan aplikasi ujian, tanpa
+        // membuka .env portal — dan itulah yang dibagikan ke ponsel.
+        $this->assertSame(
+            'https://172.16.100.20/ujian-msja',
+            (new PenjajakTetangga)->ujian(),
+        );
+        Http::assertNothingSent();
+    }
+
+    public function test_an_unreachable_exam_database_falls_back_to_env(): void
+    {
+        // Tabel pengaturan tidak ada: sama seperti database ujian yang mati
+        // atau salah nama. Arahan tidak boleh ikut gagal karenanya.
+        config(['portal.ujian_url' => 'https://ujian.sekolah.sch.id']);
+
+        $this->assertSame(
+            'https://ujian.sekolah.sch.id',
+            (new PenjajakTetangga)->ujian(),
+        );
     }
 }
