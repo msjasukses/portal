@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Support\PenjajakTetangga;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 /**
@@ -140,6 +142,62 @@ class PenjajakTetanggaTest extends TestCase
             (new PenjajakTetangga)->ujian(),
         );
         Http::assertNothingSent();
+    }
+
+    public function test_online_and_local_addresses_follow_the_route_the_phone_used(): void
+    {
+        $this->isiAlamatAdmin('https://cbt.sekolah.sch.id/ujian-msja', 'https://172.16.100.20/ujian-msja');
+        $penjajak = new PenjajakTetangga;
+
+        // Datang lewat domain: dijawab alamat online.
+        $this->datangLewat('https://cbt.sekolah.sch.id/portal');
+        $this->assertSame('https://cbt.sekolah.sch.id/ujian-msja', $penjajak->ujian());
+
+        // Datang lewat IP sekolah: dijawab alamat lokal, dan kedua jalan
+        // dibagikan supaya aplikasi bisa berpindah sendiri.
+        $this->datangLewat('https://172.16.100.20/portal');
+        $this->assertSame('https://172.16.100.20/ujian-msja', $penjajak->ujian());
+        $this->assertSame([
+            'portal' => [
+                'online' => 'https://cbt.sekolah.sch.id/portal',
+                'lokal' => 'https://172.16.100.20/portal',
+            ],
+            'ujian' => [
+                'online' => 'https://cbt.sekolah.sch.id/ujian-msja',
+                'lokal' => 'https://172.16.100.20/ujian-msja',
+            ],
+        ], $penjajak->jalur());
+    }
+
+    public function test_a_single_address_offers_no_route_choice(): void
+    {
+        $this->isiAlamatAdmin('https://cbt.sekolah.sch.id', null);
+        $this->datangLewat('https://cbt.sekolah.sch.id/portal');
+
+        $penjajak = new PenjajakTetangga;
+        $this->assertSame('https://cbt.sekolah.sch.id', $penjajak->ujian());
+        $this->assertNull($penjajak->jalur());
+    }
+
+    /** Seolah-olah ponsel mengetuk portal lewat [$portal]. */
+    private function datangLewat(string $portal): void
+    {
+        $this->app->instance('request', Request::create($portal.'/api/v1/arahan'));
+        URL::forceRootUrl($portal);
+    }
+
+    private function isiAlamatAdmin(?string $online, ?string $lokal): void
+    {
+        Schema::connection('ujian')->create('pengaturan', function ($t) {
+            $t->id();
+            $t->string('kunci')->unique();
+            $t->text('nilai')->nullable();
+        });
+        DB::connection('ujian')->table('pengaturan')->insert([
+            ['kunci' => 'alamat_aplikasi_siswa', 'nilai' => $online],
+            ['kunci' => 'alamat_aplikasi_siswa_lokal', 'nilai' => $lokal],
+        ]);
+        Http::fake();
     }
 
     public function test_an_unreachable_exam_database_falls_back_to_env(): void

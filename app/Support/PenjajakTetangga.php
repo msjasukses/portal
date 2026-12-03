@@ -60,15 +60,20 @@ class PenjajakTetangga
      * Alamat aplikasi ujian. Urutannya:
      *
      * 1. Diisi admin di menu Pengaturan aplikasi ujian — tanpa membuka server.
+     *    Bila admin mengisi alamat online dan lokal, yang dipilih mengikuti
+     *    jalan yang sedang dipakai ponsel: datang lewat IP lokal, dijawab
+     *    alamat lokal; datang lewat domain, dijawab domain.
      * 2. UJIAN_URL di .env portal, seperti dulu.
      * 3. Dicari sendiri di host yang sama.
      */
     public function ujian(): ?string
     {
-        $dariAdmin = $this->alamatUjianDariAdmin();
+        ['online' => $online, 'lokal' => $lokal] = $this->alamatUjianDariAdmin();
 
-        if ($dariAdmin !== '') {
-            return rtrim($dariAdmin, '/');
+        if ($online !== '' || $lokal !== '') {
+            $lewatLokal = $this->permintaanLewatLokal($lokal);
+
+            return $lewatLokal ? ($lokal ?: $online) : ($online ?: $lokal);
         }
 
         $dariEnv = trim((string) config('portal.ujian_url'));
@@ -91,6 +96,41 @@ class PenjajakTetangga
         return $this->cari('presensi', self::JALUR_PRESENSI, fn (string $c) => $this->adalahPresensi($c));
     }
 
+    /**
+     * Dua jalan ke server yang sama — lokal (IP jaringan sekolah) dan online
+     * (domain) — untuk portal dan aplikasi ujian sekaligus.
+     *
+     * Aplikasi ponsel menyimpan keduanya dan berpindah sendiri: lokal lebih
+     * dulu, domain bila lokal tak terjangkau, dan sebaliknya — juga di
+     * tengah ujian, tanpa masuk ulang, karena datanya satu server yang sama.
+     *
+     * Null bila admin hanya mengisi salah satu (sekolah dengan VPS): tidak ada
+     * yang bisa dipilih. Alamat portal di tiap jalan diturunkan dari alamat
+     * ujiannya: portal dan aplikasi ujian dipasang di server yang sama, jadi
+     * hanya asal (skema, inang, porta) yang berganti, subfolder portal tetap.
+     * Aplikasi memastikannya dengan /api/ping sebelum benar-benar pindah.
+     *
+     * @return array{portal: array{online: string, lokal: string}, ujian: array{online: string, lokal: string}}|null
+     */
+    public function jalur(): ?array
+    {
+        ['online' => $online, 'lokal' => $lokal] = $this->alamatUjianDariAdmin();
+
+        if ($online === '' || $lokal === '') {
+            return null;
+        }
+
+        $portal = rtrim(url('/'), '/');
+
+        return [
+            'portal' => [
+                'online' => $this->gantiAsal($portal, $online),
+                'lokal' => $this->gantiAsal($portal, $lokal),
+            ],
+            'ujian' => ['online' => $online, 'lokal' => $lokal],
+        ];
+    }
+
     /** Buang hasil simpanan, supaya penjajakan berikutnya mulai dari nol. */
     public function lupakan(): void
     {
@@ -110,15 +150,51 @@ class PenjajakTetangga
      * berlaku seketika. Database ujian yang tidak terjangkau tidak pernah
      * menggagalkan arahan — portal turun ke .env dan penjajakan.
      */
-    private function alamatUjianDariAdmin(): string
+    /**
+     * @return array{online: string, lokal: string}
+     */
+    private function alamatUjianDariAdmin(): array
     {
-        return trim((string) rescue(
+        $nilai = rescue(
             fn () => DB::connection('ujian')->table('pengaturan')
-                ->where('kunci', 'alamat_aplikasi_siswa')
-                ->value('nilai'),
-            '',
+                ->whereIn('kunci', ['alamat_aplikasi_siswa', 'alamat_aplikasi_siswa_lokal'])
+                ->pluck('nilai', 'kunci')
+                ->all(),
+            [],
             report: false,
-        ));
+        );
+
+        $bersih = fn (?string $a) => rtrim(trim((string) $a), '/');
+
+        return [
+            'online' => $bersih($nilai['alamat_aplikasi_siswa'] ?? null),
+            'lokal' => $bersih($nilai['alamat_aplikasi_siswa_lokal'] ?? null),
+        ];
+    }
+
+    /**
+     * Permintaan ini datang lewat jalan lokal: inangnya sama dengan inang
+     * alamat lokal yang diisi admin, atau berupa IP privat.
+     */
+    private function permintaanLewatLokal(string $alamatLokal): bool
+    {
+        $inang = request()->getHost();
+
+        if ($alamatLokal !== '' && strcasecmp($inang, (string) parse_url($alamatLokal, PHP_URL_HOST)) === 0) {
+            return true;
+        }
+
+        return filter_var($inang, FILTER_VALIDATE_IP) !== false
+            && filter_var($inang, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+    }
+
+    /** Ganti asal (skema://inang[:porta]) [$alamat] dengan asal [$sumber]. */
+    private function gantiAsal(string $alamat, string $sumber): string
+    {
+        $asal = preg_replace('#^(https?://[^/]+).*$#i', '$1', $sumber) ?? $sumber;
+        $jalur = preg_replace('#^https?://[^/]+#i', '', $alamat) ?? '';
+
+        return rtrim($asal.$jalur, '/');
     }
 
     /**

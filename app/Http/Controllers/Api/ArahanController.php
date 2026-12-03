@@ -57,6 +57,11 @@ class ArahanController extends Controller
             // jalan. Kosong = menu ujian disembunyikan aplikasi.
             'ujian_url' => $ujian !== '' ? rtrim($ujian, '/') : null,
 
+            // Jalan lokal (IP sekolah) dan online (domain) ke server yang sama,
+            // bila admin mengisi keduanya. Aplikasi berpindah sendiri di
+            // antara keduanya; null = hanya ada satu jalan.
+            'jalur' => $this->tetangga->jalur(),
+
             'menu' => $this->menu(),
 
             // Versi APK terbaru, bila sekolah ini sudah mengunggahnya. Diletakkan
